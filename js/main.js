@@ -824,16 +824,32 @@ exportBtn.addEventListener("click", ()=>{
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
+// 起動時の読込、サンプル、ファイルを通して最後に選んだ内容だけを反映する。
+let loadRevision = 0;
+function beginLoad() {
+  // 初期表示より早く別の読込を始めた場合も、読込失敗で空画面にしない。
+  if (!data) setGraph(fallbackGraph());
+  clearTimeout(notificationTimer);
+  presetNotification.hidden = true;
+  lastNotification = null;
+  showStatus();
+  return ++loadRevision;
+}
+
 fileInput.addEventListener("change", async (e)=>{
   const f = e.target.files?.[0];
   if (!f) return;
+  fileInput.value = "";
+  const revision = beginLoad();
 
   try{
     // ファイルサイズ制限（5MB）
     if (f.size > core.LIMITS.maxFileBytes) {
       throw new core.GraphError("fileTooLarge", { mb: core.LIMITS.maxFileBytes / 1024 / 1024 });
     }
-    const { graph, warnings } = core.parseGraphText(await f.text());
+    const text = await f.text();
+    if (revision !== loadRevision) return;
+    const { graph, warnings } = core.parseGraphText(text);
     setGraph(graph);
     const codes = [...new Set(warnings.map(w => w.code))];
     if (warnings.length) {
@@ -847,9 +863,8 @@ fileInput.addEventListener("change", async (e)=>{
     }
     showPresetNotification(graph, f.name);
   }catch(err){
+    if (revision !== loadRevision) return;
     showStatus(() => t("err.importFailed", { reason: graphErrorText(err) }), "error");
-  }finally{
-    fileInput.value = "";
   }
 });
 
@@ -1136,6 +1151,7 @@ function animatePath(pathIndex){
 
 /** マップを書き換えたあとの共通処理。開始・目標の選択は残し、結果は消す */
 function afterEdit() {
+  loadRevision++;
   whatifOriginals.clear(); // 編集で値を確定したので、もしもの「元の値」は持たない
   buildUIOptions(data.nodes, { keepSelection: true });
   drawGraph(data, { fit: false });
@@ -1370,6 +1386,7 @@ for (const dlg of [nodeDialog, edgeDialog]) {
 // プリセット読込ボタン
 loadPresetBtn.addEventListener('click', async () => {
   const preset = presetSelect.value;
+  const revision = beginLoad();
   if (!preset) {
     showStatus(() => t("err.selectPreset"), "error");
     return;
@@ -1377,11 +1394,13 @@ loadPresetBtn.addEventListener('click', async () => {
 
   try {
     const graph = await loadSample(preset);
+    if (revision !== loadRevision) return;
     setGraph(graph);
     showStatus();
     // 通知を表示
     showPresetNotification(graph, preset);
   } catch {
+    if (revision !== loadRevision) return;
     showStatus(() => t("err.presetLoad"), "error");
   }
 });
@@ -1435,9 +1454,11 @@ langToggle.addEventListener('click', () => {
 locale = core.resolveLocale({ query: location.search, saved: readSavedLocale(), languages: navigator.languages || [] });
 applyStaticText();
 updateModeFields();
+const initialRevision = loadRevision;
 loadSample("sample-facility")
-  .then(setGraph)
+  .then(graph => { if (loadRevision === initialRevision) setGraph(graph); })
   .catch(() => {
+    if (loadRevision !== initialRevision) return;
     // サンプルを読めないとき（オフラインなど）は最小のマップで動かす
     setGraph(fallbackGraph());
   });
