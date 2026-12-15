@@ -10,6 +10,15 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const html = readFileSync(path.join(ROOT, "index.html"), "utf8");
 const mainJs = readFileSync(path.join(ROOT, "js/main.js"), "utf8");
 
+test("前の読込の完了・失敗で現在の内容や通知を上書きしない", () => {
+  assert.equal(mainJs.match(/const revision = beginLoad\(\)/g).length, 2);
+  assert.equal(mainJs.match(/if \(revision !== loadRevision\) return/g).length, 4);
+  assert.match(mainJs, /function afterEdit\(\) \{\s*loadRevision\+\+/);
+  assert.match(mainJs, /if \(loadRevision === initialRevision\) setGraph/);
+  assert.match(mainJs, /if \(loadRevision !== initialRevision\) return/);
+  assert.match(mainJs, /function beginLoad\(\)[^}]*presetNotification\.hidden = true/);
+});
+
 test("main.js は module として読み込む", () => {
   assert.match(html, /<script type="module" src="\.\/js\/main\.js"><\/script>/);
 });
